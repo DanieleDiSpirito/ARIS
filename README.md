@@ -115,6 +115,7 @@ ARIS/
 │       ├── 📄 report_sperimentale_completo.md # Unified metrics report
 │       ├── 📄 questions_quality_it.csv  # 100-question Italian test set
 │       └── 📄 questions_quality_en.csv  # 100-question English test set
+├── 📁 general_pdf_pipeline/             # Standalone generalized PDF + VLM RAG pipeline
 ├── 📁 src/
 │   ├── 📁 app/                          # User Interface (Streamlit)
 │   │   └── 📄 app.py                    # Main Streamlit chatbot script
@@ -159,10 +160,9 @@ ARIS/
 ├── 📁 tests/                            # Test datasets and evaluation scripts
 ├── 📁 thesis_report/                    # Thesis report and figures
 │
-├── 📄 .env                              # API keys and environment variables
+├── 📄 .env.example                      # Environment variable template
 ├── 📄 requirements.txt                  # Python dependencies
 ├── 📄 LICENSE                           # MIT License
-├── 📄 INFO.md                           # Project planning notes
 └── 📄 README.md                         # <- You are here!
 ```
 
@@ -226,17 +226,17 @@ To configure the environment:
 
 ### 1. Text Extraction
 
-Run the extraction scripts from the `src/estrazione/` directory:
+Run the parser loader scripts in `src/estrazione/` from the repository root:
 
 ```bash
-# Extract text and tables from overview_configuration.pdf
-python src/estrazione/estrazione_overview_configuration.py
+# Extract text and tables using PyMuPDF4LLM
+python src/estrazione/loader_pdf4llm.py
 
-# Extract text from checks_maintenance.pdf
-python src/estrazione/estrazione_checks_maintenance.py
+# Extract text and tables using the heuristic parser (PyMuPDF + pdfplumber)
+python src/estrazione/loader_euristico.py
 ```
 
-Extracted JSON files are saved in `data/processed/`.
+Extracted JSON files are saved in `data/processed/<parser>/`.
 
 ### 2. Output Format
 

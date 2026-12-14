@@ -1,21 +1,21 @@
-# Benchmark di Retrieval Generico (RAG)
+# Generic Retrieval Benchmark (RAG)
 
-Questo report riassume le metriche di accuratezza del **Retrieval RAG** (Vector, BM25, Ibrido) calcolate sul manuale di test.
+This report summarizes **RAG Retrieval** accuracy metrics (Vector, BM25, Hybrid) evaluated on the test manual.
 
-## Parametri di Esecuzione
-- **Ambiente**: LOCALE
-- **Dimensione Chunk**: 700 token
-- **Numero Domande**: 9
-- **Top-k selezionati**: 3
-- **Tolleranza pagina**: ±1
+## Execution Parameters
+- **Environment**: LOCAL
+- **Chunk Size**: 700 tokens
+- **Number of Questions**: 9
+- **Top-k Selected**: 3
+- **Page Tolerance**: ±1
 
-## Tabella Comparativa
+## Comparative Table
 
-| Strategia     |   Hit Rate@k (%) |   Precision@k (%) |   Recall@k (%) |    MRR |   Tempo Medio (s) |   Tempo Totale (s) |
-|:--------------|-----------------:|------------------:|---------------:|-------:|------------------:|-------------------:|
-| PURE_VECTOR   |              100 |             66.67 |            100 | 0.9444 |            0.0572 |               0.52 |
-| PURE_BM25     |              100 |             62.96 |            100 | 1      |            0.0005 |               0.01 |
-| HYBRID_SEARCH |              100 |             74.07 |            100 | 1      |            0.0166 |               0.15 |
+| Strategy      | Hit Rate@k (%) | Precision@k (%) | Recall@k (%) |    MRR | Avg Time (s) | Total Time (s) |
+|:--------------|---------------:|----------------:|-------------:|-------:|-------------:|---------------:|
+| PURE_VECTOR   |            100 |           66.67 |          100 | 0.9444 |       0.0572 |           0.52 |
+| PURE_BM25     |            100 |           62.96 |          100 | 1      |       0.0005 |           0.01 |
+| HYBRID_SEARCH |            100 |           74.07 |          100 | 1      |       0.0166 |           0.15 |
 
 ---
-*Report generato automaticamente il 22-06-2026 15:33:56.*
+*Report automatically generated on 2026-06-22 15:33:56.*

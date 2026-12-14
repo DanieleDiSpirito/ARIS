@@ -1,94 +1,94 @@
-# Analisi dello Script di Chunking e dei File Generati
+# Analysis of the Chunking Script and Generated Datasets
 
 ---
 
-## 1. Come funziona `chunking.py`
+## 1. How `chunking.py` Works
 
-### Architettura
+### Architecture
 
-Lo script è un generatore di dataset per esperimenti di chunking. Supporta 2 ambienti:
+The script generates chunk datasets for chunking experiments and supports two environments:
 
 ```
-knowledge_base.json → [Pulizia & Chunking] → 6 file di chunks (3 cloud + 3 locale)
+knowledge_base.json → [Cleaning & Chunking] → 6 chunk files (3 cloud + 3 local)
 ```
 
-### Flusso di esecuzione
+### Execution Flow
 
 ```mermaid
 graph TD
-    A["knowledge_base.json<br/>(420 record)"] --> B["genera_dataset_chunks()"]
-    B --> P["Pre-pulizia (clean_text_for_chunking)"]
+    A["knowledge_base.json<br/>(420 records)"] --> B["genera_dataset_chunks()"]
+    B --> P["Pre-cleaning (clean_text_for_chunking)"]
     P --> C{"tipo_modello?"}
     C -->|cloud| D["tiktoken<br/>text-embedding-3-small"]
     C -->|locale| E["AutoTokenizer<br/>BAAI/bge-m3"]
     D --> F["RecursiveCharacterTextSplitter"]
     E --> F
-    F --> G["Itera ogni record e inietta [Titolo]"]
+    F --> G["Iterate records and inject [Title]"]
     G --> H["split_text(record.text)"]
-    H --> S["Scarto chunk < 50 char"]
-    S --> I["Per ogni frammento crea chunk_record"]
-    I --> J["Salva JSON in data/chunks/"]
+    H --> S["Discard chunks < 50 chars"]
+    S --> I["Build chunk_record for each fragment"]
+    I --> J["Save JSON in data/chunks/"]
 ```
 
-### Dettaglio della funzione `genera_dataset_chunks()`
+### Details of `genera_dataset_chunks()`
 
-| Parametro | Scopo |
+| Parameter | Purpose |
 |---|---|
-| `input_file` | Path relativo al JSON sorgente (`data/processed/knowledge_base.json`) |
-| `chunk_size` | Target di token per chunk (300, 700, 1000) |
-| `chunk_overlap` | Token di overlap (40, 100, 150) |
-| `tipo_modello` | `"cloud"` o `"locale"` |
-| `nome_modello` | Nome del modello per il tokenizer |
+| `input_file` | Relative path to the source JSON (`data/processed/knowledge_base.json`) |
+| `chunk_size` | Target token size per chunk (300, 700, 1000) |
+| `chunk_overlap` | Overlap tokens (40, 100, 150) |
+| `tipo_modello` | `"cloud"` or `"locale"` |
+| `nome_modello` | Model name used for tokenization |
 
-**Pre-pulizia**: Lo script scarta automaticamente testi specchiati (es. `1MOCIDS`, `DLOHX`) e blocchi con predominanza di tag `[Caption]`.
-**Iniezione Contesto**: Ogni frammento inizia forzatamente con il titolo del documento per migliorare il retrieval.
-**Separatori**: `["\n\n", "\n", ".", " ", ""]` — split gerarchico: prima doppio newline, poi newline, poi punto, poi spazio.
-**Generazione chunk_id**: `{document_id}_{section}_{page}_{i}_{tipo_modello}` (Garantisce ID univoci combinando documento, sezione, pagina e indice del frammento).
-
----
-
-## 2. File generati
-
-I file vengono generati nella cartella `data/chunks/`. Grazie all'inclusione della `section` nel `chunk_id`, **non ci sono più duplicati** e i dati sono pronti per essere inseriti in un vector database (come ChromaDB o FAISS) senza rischio di sovrascritture o perdita di dati durante l'indexing.
-
-I chunk troppo corti (sotto i 50 caratteri) o composti solo da rumore OCR/didascalie vengono scartati automaticamente a monte, ottimizzando lo spazio vettoriale ed evitando di inquinare gli embedding con informazioni non semanticamente rilevanti.
+**Pre-cleaning:** Automatically discards mirrored OCR text (e.g., `1MOCIDS`, `DLOHX`) and blocks dominated by `[Caption]` tags.  
+**Context Injection:** Every fragment starts with the document title to improve retrieval context.  
+**Separators:** `["\n\n", "\n", ".", " ", ""]` — hierarchical splitting: double newline, newline, period, then space.  
+**`chunk_id` Generation:** `{document_id}_{section}_{page}_{i}_{tipo_modello}` (guarantees unique IDs by combining document, section, page, and fragment index).
 
 ---
 
-## 3. Problemi Rimanenti
+## 2. Generated Files
 
-Nessun problema bloccante o strutturale rilevato al momento. I difetti principali (ID duplicati, rumore OCR, perdita di contesto nelle tabelle tagliate a metà) sono stati tutti risolti con successo nell'ultima iterazione.
+Chunk datasets are written to `data/chunks/`. Including `section` in `chunk_id` eliminates duplicates and makes the datasets ready for ingestion into a vector database (such as ChromaDB or FAISS) without overwrite risks or data loss during indexing.
 
----
-
-## 4. Valutazione Complessiva
-
-### ✅ Punti di Forza dell'attuale implementazione
-
-1. **Gestione ID Robusta**: I chunk_id sono univoci.
-2. **Qualità del Dato**: Il rumore OCR e le didascalie inutili sono filtrate. I titoli sono integrati nel testo per fornire contesto immediato all'LLM.
-3. **Approccio sperimentale corretto**: Testare 3 dimensioni (300, 700, 1000) × 2 tokenizer è un ottimo design sperimentale.
-4. **Tokenizer specifici**: Usare tiktoken per OpenAI e bge-m3 per locale evita i mismatch nel conteggio effettivo dei token.
-5. **Path Dinamici**: Lo script è autonomo e portabile nel workspace del progetto (usando percorsi relativi coerenti come `data/chunks`).
-6. **Context-Aware Table Chunking**: Le tabelle Markdown vengono preservate in modo intelligente. Anche in presenza di overlap, se un frammento continua una tabella tagliata a metà, l'header delle colonne originale (`| Colonna | Valore |`) viene iniettato automaticamente in cima.
-7. **Metadati Arricchiti**: Ogni chunk estratto contiene dati utili come il numero di caratteri (`char_count`), flag di struttura (`has_table`), e rilevamento di codici di allarme (`has_alarm_code`).
-
-### ❌ Limiti Attuali
-
-Attualmente non ci sono limiti bloccanti per proseguire alla fase di caricamento nel Vector DB.
+Chunks that are too short (under 50 characters) or consist solely of OCR/caption noise are filtered upstream, keeping the vector space clean and avoiding semantically irrelevant embeddings.
 
 ---
 
-## 5. Sviluppi Futuri (Opzionali)
+## 3. Remaining Issues
 
-- **Valutazione con LLM come Giudice**: Creare un test set automatizzato (RAGAS / Trulens) per misurare quantitativamente se il retrieval preferisce la versione cloud o locale.
-- **Supporto multi-lingua**: Se in futuro ci saranno documenti non inglesi, lo script potrebbe estrarre l'idioma come metadato (es. `language="it"`).
+No blocking or structural issues remain. The main defects from earlier iterations (duplicate IDs, OCR noise, and loss of table headers across split chunks) have been resolved.
 
 ---
 
-## 6. Riepilogo
+## 4. Overall Evaluation
 
-| Domanda | Risposta |
+### ✅ Strengths of the Current Implementation
+
+1. **Robust ID Management:** All `chunk_id` values are unique.
+2. **Data Quality:** OCR noise and meaningless captions are filtered out; document titles are injected into the text for immediate LLM context.
+3. **Sound Experimental Design:** Testing 3 chunk sizes (300, 700, 1000) × 2 tokenizers enables clean comparative experiments.
+4. **Model-Specific Tokenizers:** Using `tiktoken` for OpenAI and `bge-m3` locally prevents token-count mismatches.
+5. **Dynamic Paths:** The script is portable across the project workspace using consistent relative paths (`data/chunks`).
+6. **Context-Aware Table Chunking:** Markdown tables are preserved intelligently — when a fragment continues a split table, the original column header (`| Column | Value |`) is automatically re-injected at the top.
+7. **Enriched Metadata:** Each chunk includes character count (`char_count`), structural flags (`has_table`), and alarm-code detection (`has_alarm_code`).
+
+### ❌ Current Limitations
+
+There are no blocking limitations for proceeding to vector database indexing.
+
+---
+
+## 5. Future Work (Optional)
+
+- **LLM-as-a-Judge Evaluation:** Build an automated evaluation suite (RAGAS / TruLens) to quantitatively compare cloud vs. local retrieval.
+- **Multilingual Support:** If non-English manuals are added in the future, extract document language as a metadata field (e.g., `language="it"`).
+
+---
+
+## 6. Summary
+
+| Question | Answer |
 |---|---|
-| Lo script è pronto all'uso? | **Sì**, i file generati sono ora puliti, univoci e direttamente indicizzabili in un Vector DB. |
-| Quale chunk size è migliore? | Per gli allarmi o i paragrafi normali, 300 token è ottimale. Per le tabelle strutturate, 700-1000 aiuta a limitare i tagli a metà. |
+| Is the script ready for use? | **Yes** — generated files are clean, unique, and ready for Vector DB indexing. |
+| Which chunk size works best? | For alarms or short paragraphs, 300 tokens works well; for structured tables, 700–1000 tokens helps prevent mid-table splits. |

@@ -1,79 +1,79 @@
-# Analisi del Formato della Knowledge Base e della Pipeline di Estrazione
+# Analysis of the Knowledge Base Format and Extraction Pipeline
 
 ---
 
-## 1. Cosa fa `document_loader.py` (Estrattore)
+## 1. What `document_loader.py` (Extractor) Does
 
-Questo script è il **cuore dell'estrazione** dai PDF. Si compone di 3 moduli:
+This script is the **core PDF extraction module** and consists of three parts:
 
-### Modulo 1 — `estrai_elementi_pagina()` (Estrattore Unificato)
-- Usa **pdfplumber** per estrarre sia testo che tabelle da ogni pagina
-- **Radar Tabelle**: trova tutte le tabelle e le converte in **formato Markdown** (con `|` e `---`)
-- **Scudo Anti-Doppioni**: le parole che cadono dentro l'area geometrica di una tabella vengono saltate, per evitare duplicazione
-- **Ghigliottina Spaziale**: scarta header (y < 75) e footer (y > 780) della pagina
-- Raggruppa le parole per riga (coordinata Y) e le ordina da sinistra a destra
-- Calcola metadati per ogni riga: `size_max`, `size_moda`, `font_moda`
-- Alla fine ordina tutto (testo + tabelle) dall'alto in basso per mantenere l'ordine di lettura
+### Module 1 — `estrai_elementi_pagina()` (Unified Extractor)
+- Uses **pdfplumber** to extract both text and tables from each page
+- **Table Detection:** Detects all tables and converts them to **Markdown format** (with `|` and `---`)
+- **Deduplication Shield:** Skips words falling inside a table's bounding box to prevent duplication
+- **Spatial Cropping:** Discards page headers (`y < 75`) and footers (`y > 780`)
+- Groups words into lines (by Y coordinate) and sorts left-to-right
+- Computes per-line metadata: `size_max`, `size_moda`, `font_moda`
+- Sorts all elements (text + tables) top-to-bottom to preserve reading order
 
-### Modulo 2 — `classifica_riga()` (Classificatore)
-Assegna un **tag semantico** a ogni riga in base a font/dimensione:
+### Module 2 — `classifica_riga()` (Line Classifier)
+Assigns a **semantic tag** to each line based on font and size:
 
-| Tag | Logica di riconoscimento |
+| Tag | Recognition Rule |
 |---|---|
 | `TRIGGER_CAPITOLO` | Bold + size ≥ 19.5 |
 | `TRIGGER_PARAGRAFO` | Bold + size 14.5–22.5 |
-| `TRIGGER_ERRORE` | Bold + size 11.5–12.5 + match regex `SRVO-xxx`, `SYST-xxx`, ecc. |
-| `TESTO_TABELLA` | Font fittizio "TabellaMarkdown" |
-| `TESTO_PUNTATO` | Font Mincho |
+| `TRIGGER_ERRORE` | Bold + size 11.5–12.5 + regex match `SRVO-xxx`, `SYST-xxx`, etc. |
+| `TESTO_TABELLA` | Synthetic font `"TabellaMarkdown"` |
+| `TESTO_PUNTATO` | Mincho font |
 | `TESTO_Caption` | Bold + size ≤ 9.5 |
-| `TESTO_WARNING` | Bold + UPPERCASE + inizia con WARNING/CAUTION/NOTE |
-| `TESTO_NORMALE` | Tutto il resto |
+| `TESTO_WARNING` | Bold + UPPERCASE + starts with `WARNING`/`CAUTION`/`NOTE` |
+| `TESTO_NORMALE` | Everything else |
 
-### Modulo 3 — `crea_json_definitivo()` (Orchestratore)
-- Legge il CSV dei metadati per ottenere `document_id` e pagina iniziale
-- Implementa una **macchina a stati**: accumula testo in un buffer e lo salva come record JSON quando:
-  - Si cambia pagina
-  - Si incontra un TRIGGER (nuovo capitolo, paragrafo, o codice errore)
-- Output: **un record JSON per blocco logico** con `document_id`, `file_name`, `page`, `section`, `title`, `text`
+### Module 3 — `crea_json_definitivo()` (Orchestrator)
+- Reads the metadata CSV to obtain `document_id` and starting page
+- Implements a **state machine**: buffers text and flushes a JSON record whenever:
+  - the page changes, or
+  - a TRIGGER is encountered (new chapter, section, or error code)
+- Output: **one JSON record per logical block** with `document_id`, `file_name`, `page`, `section`, `title`, and `text`
 
 ---
 
-## 2. Cosa fa `data_cleaner.py` (Preprocessore)
+## 2. What `data_cleaner.py` (Preprocessor) Does
 
-Questo script prende i **JSON singoli** prodotti dal loader e li unifica/pulisce:
+Takes the **individual JSON files** produced by the loader, cleans them, and merges them into a unified knowledge base:
 
-### Operazioni eseguite (in ordine):
+### Operations Performed (in order):
 
-| Step | Operazione | Dettaglio |
+| Step | Operation | Detail |
 |---|---|---|
-| A | Filtro indice | Scarta record con title = "INDEX" o "REVISION RECORD" |
-| B | Filtro didascalie brevi | Scarta record con solo `[Caption]:` e < 40 caratteri |
-| C | `clean_text_content()` | Rimuove caratteri giapponesi, ricostruisce elenchi, compatta lettere singole, rimuove righe vuote di tabelle markdown, normalizza spazi |
-| D | `is_garbage_line()` | Rimuove righe con troppi caratteri speciali rispetto alle lettere (rumore da diagrammi OCR) |
-| E | Deduplicazione | Se il testo inizia con lo stesso testo del titolo, lo rimuove |
-| F | Fix gerarchia | Corregge sezioni tipo "A.1.2" nei titoli delle appendici |
-| G | Mappa allarmi | Unisce testi di allarmi SRVO-xxx che si estendono su più pagine |
-| Post | Cross-reference | Se un allarme dice "same actions as SRVO-xxx", inietta il testo dell'allarme referenziato |
+| A | Index filter | Discards records with `title = "INDEX"` or `"REVISION RECORD"` |
+| B | Short caption filter | Discards records containing only `[Caption]:` and < 40 characters |
+| C | `clean_text_content()` | Strips stray Japanese characters, reconstructs lists, compacts spaced single letters, removes empty Markdown table rows, normalizes whitespace |
+| D | `is_garbage_line()` | Removes lines with excessive non-alphanumeric symbol ratios (OCR diagram noise) |
+| E | Deduplication | Strips duplicated title prefixes at the start of `text` |
+| F | Hierarchy fix | Fixes section codes such as `"A.1.2"` in appendix titles |
+| G | Alarm merging | Merges multi-page `SRVO-xxx` alarm entries |
+| Post | Cross-referencing | When an alarm states `"same actions as SRVO-xxx"`, injects the referenced alarm text |
 
-### Output finale:
-- Un unico file `knowledge_base.json` con **420 record** totali
+### Final Output:
+- A single `knowledge_base.json` file with **420 total records**
 
 ---
 
-## 3. Valutazione del Formato Attuale
+## 3. Evaluation of the Current Format
 
-### ✅ Cosa va bene
+### ✅ What Works Well
 
-1. **Struttura base corretta**: I 6 campi (`document_id`, `file_name`, `page`, `section`, `title`, `text`) sono esattamente quelli richiesti da INFO.md
-2. **Tabelle in Markdown**: le tabelle con `|` sono leggibili dall'LLM e preservano la struttura
-3. **Codici errore SRVO ben estratti**: Explanation + Action sono chiari e completi
-4. **Cross-reference allarmi**: funzionalità utile per arricchire il contesto
-5. **WARNING/CAUTION/NOTE preservati**: fondamentale per la sicurezza industriale
+1. **Correct base schema:** The 6 fields (`document_id`, `file_name`, `page`, `section`, `title`, `text`) match the project specification.
+2. **Markdown tables:** Pipe-delimited tables preserve structure and are readable by LLMs.
+3. **Clean `SRVO` error codes:** Explanation + Action sections are extracted clearly and completely.
+4. **Alarm cross-referencing:** Useful context enrichment for diagnostic queries.
+5. **Preserved `WARNING`/`CAUTION`/`NOTE` blocks:** Essential for industrial safety.
 
-### ⚠️ Problemi trovati
+### ⚠️ Issues Identified
 
-#### Problema 1 — Rumore da didascalie di diagrammi
-Molti record contengono blocchi come questo che sono **puro rumore**:
+#### Issue 1 — Diagram Caption Noise
+Many records contain blocks that are **pure noise**:
 ```
 [Caption]: X ) X )
 [Caption]: KN ) TT KN )
@@ -81,75 +81,75 @@ Molti record contengono blocchi come questo che sono **puro rumore**:
 [Caption]: OLIRRLI
 [Caption]: AR LIC 2 ( 1 ( A 1 ( 2 (
 ```
-Queste sono **label di diagrammi OCR** dove pdfplumber legge il testo dei componenti in un'immagine schematica. Non hanno valore semantico per il RAG, anzi **inquinano i chunk** e riducono la qualità del retrieval.
+These are **OCR schematic labels** where `pdfplumber` reads component labels inside diagrams. They carry no semantic value for RAG and degrade retrieval quality.
 
 > [!WARNING]
-> Il filtro `is_garbage_line()` cattura alcune di queste righe, ma molte passano perché contengono abbastanza lettere (es. "AR LIC 2 ( 1 ( A 1 ( 2 (").
+> `is_garbage_line()` catches some of these lines, but many slip through because they contain enough alphabetic characters (e.g., `"AR LIC 2 ( 1 ( A 1 ( 2 ("`).
 
-#### Problema 2 — Record con solo didascalie
-Alcuni record contengono **esclusivamente didascalie** senza contenuto testuale utile:
+#### Issue 2 — Caption-Only Records
+Some records contain **only captions** with no useful body text:
 ```json
 {
     "title": "A20B-2103-0170)",
     "text": "[Caption]: (R-30 iB Mate A20B-2005-0150) \n[Caption]: (R-30 iB Mate Plus A20B-2103-0170) \n[Caption]: Fig.4.2 Emergency stop board"
 }
 ```
-Questi record sprecano spazio nel vector DB e possono confondere il retrieval.
+These records waste vector DB capacity and can confuse retrieval.
 
-#### Problema 3 — Testo di connettori/pinout come testo libero
-I dati di pinout e cablaggio vengono estratti come testo lineare caotico:
+#### Issue 3 — Flattened Connector / Pinout Tables
+Wiring and pinout data are sometimes flattened into unstructured linear text:
 ```
 JRS27 1 RD (RXDA) 11 SD (TXDA) Honda Tsushin Kogyo 2 SG (0V) 12 SG (0V) CONNECTOR: PCR-E20FS
 ```
-Questo era in origine una tabella nel PDF ma il testo viene "appiattito". Un LLM potrebbe confondersi leggendo questi dati.
+Originally a PDF table, flattened text is harder for an LLM to interpret reliably.
 
-#### Problema 4 — Testo invertito/speculare dal Terminal Converter Board
-Il record della sezione 4.3.3 contiene testo **specchiato**:
+#### Issue 4 — Mirrored / Reversed Text from the Terminal Converter Board
+Section 4.3.3 contains **mirrored OCR text**:
 ```
 1MOCIDS 1VCBT 101ID 201ID 301ID...
 ```
-Questo è un artefatto dell'OCR su un diagramma ruotato/specchiato. È **rumore puro**.
+This is an OCR artifact from a rotated/mirrored schematic diagram and is pure noise.
 
-#### Problema 5 — Titoli troncati o sporchi
-Alcuni titoli sono incompleti:
-- `"title": "A20B-2103-0170)"` — il titolo è un codice componente con parentesi
-- `"title": "AND EE INTERFACES"` — manca "PERIPHERAL DEVICE" davanti
-- `"title": "Connection between RS232C interface and I/O device"` — OK ma il title originale è più lungo
+#### Issue 5 — Truncated or Noisy Titles
+Some extracted titles are incomplete:
+- `"title": "A20B-2103-0170)"` — component code with trailing parenthesis
+- `"title": "AND EE INTERFACES"` — missing `"PERIPHERAL DEVICE"` prefix
+- `"title": "Connection between RS232C interface and I/O device"` — truncated compared to the original heading
 
-#### Problema 6 — Record molto lunghi
-Alcuni record (es. connections.pdf pagina 168, sezione 4.3.3) hanno testo di **~3000+ caratteri** con tabelle complesse. Questi sono troppo lunghi per chunk efficaci nel RAG.
+#### Issue 6 — Very Long Records
+Some records (e.g., `connections.pdf`, page 168, section 4.3.3) exceed **~3000 characters** with dense tables and require downstream chunking for effective RAG retrieval.
 
 ---
 
-## 4. Raccomandazione: Nuovo Script di Post-Processing
+## 4. Recommendation: Dedicated Post-Processing Script
 
 > [!IMPORTANT]
-> **NON conviene modificare `document_loader.py`** — fa già un buon lavoro di estrazione base.
-> **NON conviene modificare `data_cleaner.py`** — la logica di pulizia e merge è corretta.
+> **Keep `document_loader.py` unchanged** — baseline extraction already works well.  
+> **Keep `data_cleaner.py` unchanged** — base cleaning and merging logic is sound.
 >
-> **Conviene creare un nuovo script** `prepare_for_rag.py` che prende la knowledge_base.json e la trasforma nel formato ottimale per il chunking + embedding.
+> **Introduce a separate script** `prepare_for_rag.py` to transform `knowledge_base.json` into an optimal RAG-ready format for chunking and embedding.
 
-### Perché un nuovo script separato?
+### Why a Separate Script?
 
-1. **Separazione delle responsabilità**: estrazione → pulizia → preparazione RAG sono 3 fasi distinte
-2. **Non si rischiano regressioni** negli script che funzionano già
-3. **Iterabilità**: puoi modificare la preparazione RAG senza riestrarre 8 PDF ogni volta
-4. I filtri aggressivi (es. eliminare record rumorosi) non servono per l'estrazione base ma servono per il RAG
+1. **Separation of concerns:** Extraction → cleaning → RAG preparation remain three independent stages.
+2. **No regressions** in working upstream scripts.
+3. **Fast iteration:** Tune RAG filtering without re-parsing all 8 PDFs.
+4. Aggressive filtering (e.g., removing caption-heavy blocks) is RAG-specific rather than general extraction.
 
-### Cosa dovrebbe fare `prepare_for_rag.py`:
+### Planned Steps for `prepare_for_rag.py`:
 
-| Step | Operazione |
+| Step | Operation |
 |---|---|
-| 1 | Caricare `knowledge_base.json` |
-| 2 | **Filtrare record rumorosi**: eliminare record dove il testo è composto per >60% da didascalie |
-| 3 | **Filtrare testo invertito/speculare**: eliminare blocchi con pattern tipo `1MOCIDS`, `DLOHX`, `TESER` |
-| 4 | **Pulire didascalie OCR rumorose**: rimuovere righe `[Caption]:` che contengono solo sigle/parentesi frammentate |
-| 5 | **Mantenere didascalie utili**: `[Caption]: Fig.4.2 Emergency stop board` è utile |
-| 6 | **Aggiungere campo `document_type`**: "alarm", "procedure", "specification", "connection", ecc. (utile per metadata filtering nel vector DB) |
-| 7 | **Aggiungere campo `content_type`**: "error_code", "table", "procedure", "description", "wiring" |
-| 8 | Salvare `knowledge_base_rag.json` — file unico pronto per il chunking |
+| 1 | Load `knowledge_base.json` |
+| 2 | **Filter noisy records:** drop records where >60% of the text consists of captions |
+| 3 | **Filter mirrored/reversed text:** drop blocks matching patterns like `1MOCIDS`, `DLOHX`, `TESER` |
+| 4 | **Clean OCR caption noise:** remove `[Caption]:` lines containing only fragmented symbols/parentheses |
+| 5 | **Retain informative captions:** keep entries such as `[Caption]: Fig.4.2 Emergency stop board` |
+| 6 | **Add `document_type`:** `"alarm"`, `"procedure"`, `"specification"`, `"connection"`, etc. (for vector DB metadata filtering) |
+| 7 | **Add `content_type`:** `"error_code"`, `"table"`, `"procedure"`, `"description"`, `"wiring"` |
+| 8 | Save `knowledge_base_rag.json` — a clean unified file ready for chunking |
 
-### Struttura output proposta:
+### Proposed Output Schema:
 
 ```json
 {
@@ -167,25 +167,25 @@ Alcuni record (es. connections.pdf pagina 168, sezione 4.3.3) hanno testo di **~
 
 ---
 
-## 5. Conviene avere un file unico senza rumore?
+## 5. Should We Produce a Single Noise-Free File?
 
 > [!TIP]
-> **Sì, assolutamente.** Per il RAG serve un unico file "pulito" dove:
-> - Ogni record ha un contenuto **semanticamente significativo**
-> - Non ci sono record con solo didascalie di diagrammi
-> - Non c'è testo invertito/specchiato
-> - I metadati sono arricchiti per il filtering
+> **Yes.** RAG works best with a single clean dataset where:
+> - Every record carries **semantically meaningful** content
+> - Caption-only schematic blocks are removed
+> - Mirrored OCR artifacts are eliminated
+> - Metadata is enriched for filtering
 
-La `knowledge_base.json` attuale (420 record) dopo la pulizia aggressiva dovrebbe scendere a circa **350–380 record**, eliminando quelli che sono puro rumore visuale.
+After aggressive cleaning, the current 420-record `knowledge_base.json` should shrink to roughly **350–380 high-signal records**.
 
 ---
 
-## 6. Riepilogo
+## 6. Summary
 
-| Domanda | Risposta |
+| Question | Answer |
 |---|---|
-| Il formato attuale va bene? | La struttura base (6 campi) è corretta, ma c'è rumore da pulire |
-| Modificare lo script di estrazione? | **No**, `document_loader.py` funziona bene |
-| Modificare `data_cleaner.py`? | **No**, fa il suo lavoro di pulizia base |
-| Creare un nuovo script? | **Sì**, un `prepare_for_rag.py` che filtra il rumore e arricchisce i metadati |
-| File unico senza rumore? | **Sì**, `knowledge_base_rag.json` — pronto per il chunking |
+| Is the current format usable? | The 6-field base schema is sound, but residual OCR noise should be filtered. |
+| Modify the extraction script? | **No**, `document_loader.py` works well. |
+| Modify `data_cleaner.py`? | **No**, base cleaning works as intended. |
+| Add a new script? | **Yes**, a dedicated `prepare_for_rag.py` for noise filtering and metadata enrichment. |
+| Produce a single clean file? | **Yes**, `knowledge_base_rag.json` — ready for chunking. |

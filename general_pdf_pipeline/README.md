@@ -1,100 +1,100 @@
-# Pipeline PDF4LLM Generalizzata e Valutazione RAG
+# Generalized PDF4LLM Pipeline & RAG Evaluation
 
-Questo sotto-progetto contiene una pipeline generica ed indipendente per estrarre, dividere in chunk, indicizzare e **valutare** l'efficacia del retrieval RAG (Vector, BM25 ed Ibrido) su qualsiasi manuale PDF.
+This sub-project provides a generic, standalone pipeline to extract, chunk, index, and **evaluate** RAG retrieval performance (Vector, BM25, and Hybrid) on any PDF technical manual.
 
-Include una strategia **ibrida** che rileva automaticamente i diagrammi visivi di troubleshooting e ne delega l'interpretazione a un **VLM locale** (tramite LM Studio).
+It includes a **hybrid** extraction strategy that automatically detects visual troubleshooting diagrams and delegates their interpretation to a **local VLM** (via LM Studio).
 
 ---
 
-## 📂 Struttura del Sotto-Progetto
+## 📂 Sub-Project Structure
 
-Tutte le operazioni e i dati sono confinati all'interno di questa directory:
+All operations and outputs are contained within this directory:
 ```
 general_pdf_pipeline/
-├── input_manuals/           # Inserisci qui i PDF e l'eventuale document_index.csv
+├── input_manuals/           # Place PDF manuals and optional document_index.csv here
 ├── output_data/
-│   ├── processed_json/      # Testo grezzo estratto per pagina
-│   ├── chunks/              # Chunk generati pronti per Chroma
-│   └── benchmark_*.md       # Report finali di valutazione generati
-├── vector_db/               # Cartelle dei database Chroma generati
+│   ├── processed_json/      # Raw extracted text per page
+│   ├── chunks/              # Generated chunks ready for ChromaDB
+│   └── benchmark_*.md       # Generated evaluation reports
+├── vector_db/               # Generated ChromaDB vector stores
 ├── tests/
-│   └── test_questions.csv   # Domande per la valutazione quantitativa
+│   └── test_questions.csv   # Questions for quantitative evaluation
 └── src/
-    ├── loader.py            # Estrattore ibrido (pdf4llm + VLM locale LM Studio)
-    ├── chunker.py           # Splitter dei chunk (Context-Aware e tabelle)
-    ├── vector_store.py      # Generatore embeddings e database Chroma
-    ├── evaluate_rag.py      # Valutazione automatica (Vector, BM25, Hybrid)
-    ├── retrieval_metrics.py # Modulo di calcolo metriche (Hit Rate, Precision, MRR)
-    └── query_rag.py         # CLI interattiva per interrogare il DB
+    ├── loader.py            # Hybrid extractor (pdf4llm + local VLM via LM Studio)
+    ├── chunker.py           # Context-aware and table-preserving chunker
+    ├── vector_store.py      # Embedding generator and ChromaDB builder
+    ├── evaluate_rag.py      # Automated evaluation (Vector, BM25, Hybrid)
+    ├── retrieval_metrics.py # Metric computation module (Hit Rate, Precision, MRR)
+    └── query_rag.py         # Interactive CLI to query the database
 ```
 
 ---
 
-## ⚙️ Come Utilizzare la Pipeline
+## ⚙️ How to Use the Pipeline
 
-Attiva prima l'ambiente conda del progetto (`aris`). Tutte le righe di comando vanno eseguite dalla **root del repository principale** (`ARIS/`).
+First activate the project's Conda environment (`aris_311` / `aris`). All commands should be executed from the **main repository root** (`ARIS/`).
 
-### Step 1: Caricare i Manuali PDF
-Posiziona uno o più manuali PDF all'interno di `general_pdf_pipeline/input_manuals/`.
-* *(Opzionale)*: Crea un file `document_index.csv` in `general_pdf_pipeline/input_manuals/` per mappare gli offset delle pagine e gli ID documento. La struttura deve essere:
+### Step 1: Add PDF Manuals
+Place one or more PDF manuals inside `general_pdf_pipeline/input_manuals/`.
+* *(Optional)*: Create a `document_index.csv` file in `general_pdf_pipeline/input_manuals/` to map page offsets and document IDs. Expected columns:
   ```csv
   id_documento,nome_file,tipo_documento,pagina_manuale
-  DOC01,nome_manuale.pdf,manuale_manutenzione,10
+  DOC01,manual_name.pdf,maintenance_manual,10
   ```
 
-### Step 2: Estrazione del Testo (Ibrida)
-Esegui l'estrazione. Se desideri elaborare i diagrammi visivi tramite VLM, assicurati che **LM Studio** sia avviato con un modello Vision (es. `llama3.2-vision` o `qwen2-vl`) e passa il flag `--vlm`:
+### Step 2: Text Extraction (Hybrid)
+Run the extraction script. To process visual diagrams with a VLM, make sure **LM Studio** is running with a Vision model (e.g., `llama3.2-vision` or `qwen2-vl`) and pass the `--vlm` flag:
 
 ```bash
-# Estrazione standard a costo zero (veloce)
+# Standard zero-cost extraction (fast)
 python general_pdf_pipeline/src/loader.py
 
-# Estrazione ibrida (rilevamento diagrammi + descrizione VLM via LM Studio)
+# Hybrid extraction (diagram detection + VLM description via LM Studio)
 python general_pdf_pipeline/src/loader.py --vlm
 ```
-*I file estratti verranno salvati in `general_pdf_pipeline/output_data/processed_json/`.*
+*Extracted files are saved in `general_pdf_pipeline/output_data/processed_json/`.*
 
-### Step 3: Chunking del Testo
-Suddividi il testo estratto in chunk logici specificando la taglia dei token (es. 500) e l'ambiente:
+### Step 3: Text Chunking
+Split the extracted text into logical chunks by specifying the target token size (e.g., 500) and environment:
 
 ```bash
 python general_pdf_pipeline/src/chunker.py --size 500 --env locale
 ```
-*I chunk generati verranno salvati in `general_pdf_pipeline/output_data/chunks/`.*
+*Generated chunks are saved in `general_pdf_pipeline/output_data/chunks/`.*
 
-### Step 4: Generazione del Vector DB
-Crea gli embeddings (usando `BAAI/bge-m3` in locale) e popola il database vettoriale Chroma:
+### Step 4: Build the Vector DB
+Generate embeddings (using local `BAAI/bge-m3`) and populate the Chroma vector database:
 
 ```bash
 python general_pdf_pipeline/src/vector_store.py --size 500 --env locale
 ```
-*Il database Chroma verrà scritto in `general_pdf_pipeline/vector_db/chroma_general_locale_500`.*
+*The Chroma database is written to `general_pdf_pipeline/vector_db/chroma_general_locale_500`.*
 
 ---
 
-## 🔬 Valutazione e Ricerca
+## 🔬 Evaluation and Interactive Search
 
-### A. Eseguire la Valutazione Quantitativa (Vector vs BM25 vs Ibrido)
-1. Crea un file delle domande in `general_pdf_pipeline/tests/test_questions.csv` seguendo questa struttura:
+### A. Run Quantitative Evaluation (Vector vs. BM25 vs. Hybrid)
+1. Create a questions file in `general_pdf_pipeline/tests/test_questions.csv` with the following schema:
    ```csv
    id,question,expected_file,expected_page,category,difficulty
-   Q001,Come si risolve il problema X?,nome_manuale.pdf,12,diagnostica,low
+   Q001,How do I resolve issue X?,manual_name.pdf,12,diagnostics,low
    ```
-2. Avvia la valutazione automatica:
+2. Launch automated evaluation:
    ```bash
    python general_pdf_pipeline/src/evaluate_rag.py --size 500 --env locale --k 3
    ```
-   Lo script calcolerà le metriche di accuratezza per **Pure Vector**, **Pure BM25** e **Hybrid Search** e salverà un report comparativo in `general_pdf_pipeline/output_data/benchmark_retrieval_locale_500.md`.
+   The script computes accuracy metrics for **Pure Vector**, **Pure BM25**, and **Hybrid Search**, and saves a comparative report to `general_pdf_pipeline/output_data/benchmark_retrieval_locale_500.md`.
 
-### B. Ricerca Interattiva da Terminale (CLI)
-Puoi interrogare direttamente il database ed analizzare i chunk estratti in tempo reale per fare prove manuali:
+### B. Interactive Terminal Search (CLI)
+Query the database directly and inspect retrieved chunks in real time for manual testing:
 
 ```bash
 python general_pdf_pipeline/src/query_rag.py --size 500 --env locale
 ```
 
-**Comandi speciali nel terminale di ricerca:**
-* Scrivi normalmente la query per usare il motore **Ibrido** (Default).
-* Scrivi `:v <query>` per usare esclusivamente la **Vector Search** (Semantica).
-* Scrivi `:b <query>` per usare esclusivamente la **BM25 Search** (Parole chiave).
-* Digita `exit` per uscire.
+**Special commands in the search CLI:**
+* Type your query normally to use the **Hybrid** retriever (default).
+* Type `:v <query>` to use **Vector Search** (semantic) only.
+* Type `:b <query>` to use **BM25 Search** (keyword) only.
+* Type `exit` to quit.
